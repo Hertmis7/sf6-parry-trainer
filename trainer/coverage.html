@@ -1,0 +1,13 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>招式覆盖清单 · 精防糕手</title><link rel="stylesheet" href="style.css"><style>main{max-width:1120px}a{color:#d9fa74}table{border-collapse:collapse;width:100%;margin:20px 0}th,td{text-align:left;border-bottom:1px solid #45404f;padding:8px;font-size:14px}th{color:#d9fa74}#filter{color:white;background:#221e2b;border:1px solid #574d64;border-radius:4px;padding:10px;width:min(360px,100%)}@media(max-width:560px){td,th{padding:5px}}</style><main><header><b class="logo">精防<span>糕手</span></b><a href="./">返回训练</a></header><h1>招式覆盖清单</h1><p id="counts"></p><p>按审阅版列出。进攻角色、招式和练习规则取自最近导入的审阅版。动作语音按游戏事件帧播放；部分多动作版本依据力度、发生帧和判定框匹配。飞行道具以双方原点相距 300 个游戏单位、隆站立为基准。弹体图取自游戏内演示；同招的部分力度和强化版本共用一张代表图。</p><input id="filter" aria-label="筛选角色或招式" placeholder="筛选角色、招式或状态"><table><thead><tr><th>角色</th><th>招式</th><th>语音</th><th>训练条件</th></tr></thead><tbody id="rows"></tbody></table></main><script src="impacts.js"></script><script src="moves.js"></script><script src="projectiles.js"></script><script>
+const moves=[...(window.trainingMoves||[]),...(window.impactMoves||[])].filter(m=>m.reviewed), shots=window.projectiles?.entries||[];
+const listing=moves.map(m=>{
+ const entry=shots.find(e=>e.slug===m.slug&&e.name===m.en),audit=window.projectiles?.audit?.find(e=>e.slug===m.slug&&e.name===m.en);
+ let info=m.mode==='projectile'?(entry?(entry.impact==null?'初始距离未命中':'第 '+entry.impact+' 帧接触'):(audit?.reason||'未纳入 · 轨迹或素材待核对')):
+ (m.parentId&&m.branchFrame?'前置第 '+m.branchFrame+' 帧派生':m.command?.includes('派生')?'派生时序待核实':'默认第 '+m.hit+' 帧命中');
+ return [m.char,m.name,m.clips.length?(m.slug==='jp'?'英语':'日语'):'无已匹配语音',info];
+});
+document.getElementById('counts').textContent='必杀技 '+moves.filter(m=>m.mode==='strike').length+' 条　·　已载入前向弹体 '+shots.length+' 条　·　迸发专项 '+(window.impactMoves||[]).length+' 条';
+function render(){const term=document.getElementById('filter').value.trim().toLowerCase();const rows=document.getElementById('rows');rows.replaceChildren();
+ for(const cells of listing.filter(r=>r.join(' ').toLowerCase().includes(term))){const tr=rows.insertRow();for(const v of cells)tr.insertCell().textContent=v;}}
+document.getElementById('filter').oninput=render;render();
+</script></html>
