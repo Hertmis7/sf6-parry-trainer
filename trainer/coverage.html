@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>招式清单 · 精防糕手</title>
-  <link rel="stylesheet" href="style.css?v=1212">
+  <link rel="stylesheet" href="style.css?v=1212b">
   <style>
     main{max-width:1120px}a,th{color:#d9fa74}
     table{border-collapse:collapse;width:100%;margin:20px 0}
@@ -16,18 +16,19 @@
       td{border:none;padding:0;overflow-wrap:anywhere;color:#c4bfcf}
       td:first-child,td:nth-child(2),td:last-child{grid-column:1/-1}
       td:first-child{color:#d9fa74}td:nth-child(2){color:white;font-size:17px}
+      td:nth-child(4)::before{content:"主音效 · "}
     }
   </style>
 </head>
 <body>
 <main>
-  <header><b class="logo">精防<span>糕手</span></b><a href="./">返回训练</a></header>
+  <header><b class="logo">精防<span>糕手</span></b><a href="index.html">返回训练</a></header>
   <h1>招式清单</h1>
   <p id="counts"></p>
-  <p>语音与招式音效按动作帧同步播放，每秒 60 帧。缺少独立录音的招式使用原创合成音效。派生招式的帧数从派生动作开始计算。</p>
+  <p>每秒 60 帧，派生从自身动作开始计帧。主音效按本地原声包的触发帧列出，脚步和衣饰声可能更早响起。</p>
   <input id="filter" type="search" aria-label="筛选角色或招式" placeholder="筛选角色、招式或语音">
   <table>
-    <thead><tr><th>角色</th><th>招式</th><th>语音</th><th>招式音效</th><th>训练条件</th></tr></thead>
+    <thead><tr><th>角色</th><th>招式</th><th>语音</th><th>主音效</th><th>训练条件</th></tr></thead>
     <tbody id="rows"></tbody>
   </table>
   <p id="empty" hidden>没有匹配的招式。</p>
@@ -35,13 +36,15 @@
 <script src="impacts.js?v=1212"></script>
 <script src="moves.js?v=1212"></script>
 <script src="timing.js?v=1212"></script>
+<script src="local-cues.js?v=1212b"></script>
 <script>
 const strikes=window.trainingMoves.filter(m=>m.reviewed), impacts=window.impactMoves.filter(m=>m.reviewed);
 const listing=[...strikes,...impacts].map(m=>{
   const branch=m.branchFrame?'起手第 '+m.branchFrame+' 帧派生，':'';
-  const voice=m.clips.length?(m.slug==='jp'?'英语':'日语'):m.silentBranch?'仅起手语音':'无独立语音';
-  const first=window.soundEvents[m.id]?.[0]?.[0];
-  return [m.char,m.name,voice,first?'第 '+first+' 帧起':'—',branch+'第 '+m.hit+' 帧命中'];
+  const voice=m.clips.some(c=>c.kind!=='招式音效')?(m.slug==='jp'?'英语':'日语'):m.silentBranch?'仅起手语音':'无独立语音';
+  const first=window.soundEvents[m.id]?.find(([,id])=>window.localCueIndex.events[m.slug]?.[id]?.some(([,kind])=>['skill','char','act_cmn'].includes(kind)))?.[0];
+  const cue=first?'第 '+first+' 帧'+(first>=m.hit?'（无提前提示）':''):'—';
+  return [m.char,m.name,voice,cue,branch+'第 '+m.hit+' 帧命中'];
 });
 document.getElementById('counts').textContent='必杀技 '+strikes.length+' 条　·　迸发专项 '+impacts.length+' 条';
 const filter=document.getElementById('filter'),rows=document.getElementById('rows');

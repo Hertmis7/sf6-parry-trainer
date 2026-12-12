@@ -55,6 +55,15 @@ footer a{color:#d6c8f0}
 .legend i:nth-child(4):before{background:white}
 nav{flex-wrap:wrap}
 
+.audition{display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:10px;margin-top:16px;font-size:14px;color:#dcd6e3}
+.audition svg{color:#d9fa74}
+#fxStatus{overflow-wrap:anywhere}
+#sourceHint{display:flex;align-items:center;flex-wrap:wrap;gap:0 12px;margin:6px 0 0 30px;color:#c4bfcf}
+#copySource{padding-block:3px;font-size:13px}
+#fxExample{display:block;overflow-wrap:anywhere}
+#preview,#importFx{font-size:14px;padding:8px 14px}
+.fx-source{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;margin:12px 0 6px}
+#fxSource,#importFx{height:44px}
 .mixer{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;margin:16px 0 10px}
 .mixer label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:8px}
 .mixer output{font:600 14px Consolas,monospace;color:#dbfd75}
@@ -74,4 +83,9 @@ nav{flex-wrap:wrap}
   #frame{font-size:18px}
   #outcome button{padding:9px 12px}
 }
-@media(max-width:365px){.legend{order:1;width:100%}}
+@media(max-width:365px){
+  .legend{order:1;width:100%}
+  .fx-source{grid-template-columns:1fr;gap:8px}
+  .audition{gap:7px}
+  #preview{padding-inline:10px}
+}

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#191821">
   <title>精防糕手 · 训练室</title>
-  <link rel="stylesheet" href="style.css?v=1212">
+  <link rel="stylesheet" href="style.css?v=1212b">
   <link rel="stylesheet" href="feedback.css?v=1212">
 </head>
 <body>
@@ -24,6 +24,17 @@
       </div>
       <div id="summary"></div>
       <label id="mixBox" hidden><input id="mix" type="checkbox"> 派生混淆练习</label>
+      <div class="audition">
+        <svg aria-hidden="true" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M3 10v4m4-9v14m5-17v20m5-15v10m4-7v4"/>
+        </svg>
+        <span id="fxStatus" role="status">正在检查本地音源…</span>
+        <button id="preview" type="button">试听音效</button>
+      </div>
+      <div id="sourceHint" hidden>
+        <small>在文件选择框中粘贴路径即可打开。文件只在本地读取。</small>
+        <button id="copySource" class="text" type="button">复制音源路径</button>
+      </div>
       <details>
         <summary>训练设置与音量</summary>
         <div class="fields">
@@ -32,12 +43,36 @@
         </div>
         <small>按下偏晚时可增加补偿。设置保存在此浏览器。</small>
         <button id="reset" class="text">恢复此招默认命中帧</button>
+        <div class="fx-source">
+          <label>招式音源
+            <select id="fxSource" aria-describedby="fxHelp">
+              <option value="local" selected>内置原声</option>
+              <option value="synth">合成音效</option>
+            </select>
+          </label>
+          <button id="importFx" type="button">选择本地音源</button>
+          <input type="file" id="fxFiles" multiple accept=".wav,.mp3,.ogg,.m4a,.flac,.pak" hidden>
+        </div>
+        <small id="fxHelp">训练和试听默认播放训练室内置的音效。也可以导入自己的录音或游戏资源包。</small>
+        <small id="fxExample"></small>
+        <button id="forgetFx" type="button" class="text" hidden>断开本地音源</button>
         <div class="mixer">
           <label>角色语音 <output id="voiceValue" for="voice"></output><input type="range" id="voice" min="0" max="100" value="100"></label>
-          <label>招式音效 <output id="effectsValue" for="effects"></output><input type="range" id="effects" min="0" max="100" value="80"></label>
+          <label>招式音效 <output id="effectsValue" for="effects"></output><input type="range" id="effects" min="0" max="100" value="70"></label>
           <label>精防提示音 <output id="volumeValue" for="volume"></output><input type="range" id="volume" min="0" max="100" value="100"></label>
         </div>
-        <small>招式音效按动作帧同步播放。缺少独立录音的招式使用合成音效。</small>
+      </details>
+      <details id="library">
+        <summary>内置音效库 · 逐段核验</summary>
+        <div class="fields">
+          <label>音效库角色<select id="libraryActor"></select></label>
+          <label>音效库招式<select id="libraryBank"></select></label>
+        </div>
+        <div class="fields">
+          <label>媒体编号<select id="libraryClip"></select></label>
+          <button type="button" id="libraryPlay">试听所选片段</button>
+        </div>
+        <small id="libraryStatus" role="status"></small>
       </details>
       <p id="notice" role="status"></p>
       <button id="go" class="primary">开始练习</button>
@@ -62,8 +97,15 @@
 <script src="moves.js?v=1212"></script>
 <script src="impacts.js?v=1212"></script>
 <script src="timing.js?v=1212"></script>
+<script src="local-cues.js?v=1212b"></script>
+<script src="project-sounds.js"></script>
+<script src="embedded/manifest.js"></script>
+<script src="embedded-audio.js"></script>
+<script src="vendor/fzstd.js"></script>
+<script src="vendor/wem-player.js"></script>
+<script src="local-audio.js?v=1212b"></script>
 <script src="sounds.js?v=1212"></script>
 <script src="feedback.js?v=1212"></script>
-<script src="trainer.js?v=1212"></script>
+<script src="trainer.js?v=1212b"></script>
 </body>
 </html>

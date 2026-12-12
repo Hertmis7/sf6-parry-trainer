@@ -10,6 +10,7 @@ const saved = {
  clear(k){try{localStorage.removeItem('sf6drill:'+k);}catch{}}
 };
 const pick = xs => xs[Math.floor(Math.random()*xs.length)];
+const localFx=window.localSounds;
 const selected = () => byId.get($('move').value);
 const childStart = m => Number.isInteger(m.branchFrame) && m.branchFrame>=1 ? m.branchFrame : null;
 const targetFrame = m => {
@@ -53,7 +54,7 @@ function optionsForMix(m){
  return siblings;
 }
 function configure(){
- if(ui.phase==='loading'){release();ui.phase='setup';}
+ if(ui.phase==='loading'||ui.phase==='preview'){release();ui.phase='setup';}
  const m=selected(),p=m&&byId.get(m.parentId),siblings=optionsForMix(m);
  metrics($('summary'),m);$('mixBox').hidden=!p||siblings.length<2;
  if($('mixBox').hidden)$('mix').checked=false;
@@ -65,12 +66,14 @@ function configure(){
  if(m?.en==='Slam Dunk')messages.push('游戏中此派生要求前招命中；本练习可连续练两次精防。');
  if(m?.group && siblings.some(b=>b!==m && ((!b.clips.length&&!m.clips.length)||b.clips.some(c=>m.clips.some(a=>a.url===c.url)))))messages.push('同组部分分支共用语音。');
  if(m && m.command?.includes('派生')&&!p)messages.push('前置动作尚待核实。');
- if(m && !p && m.clips.length && m.clips.every(c=>c.frame>=targetFrame(m)))messages.push('这招的语音从命中当帧或之后响起，可参考招式音效和帧数条。');
- if(m && !m.clips.length)messages.push(m.silentBranch?'该派生本身无台词，会先播放起手语音。':'此招没有已匹配的独立语音。');
+ const voices=m?.clips.filter(c=>!localFx.isEffect(c));
+ if(m && !p && voices.length && voices.every(c=>c.frame>=targetFrame(m)))messages.push('这招的语音从命中当帧或之后响起，可参考招式音效和帧数条。');
+ if(m && !voices.length)messages.push(m.silentBranch?'该派生本身无台词，会先播放起手语音。':'此招没有已匹配的独立语音。');
  if(m && p && childStart(m)===null)messages.push('最早派生时序待核实。');
  if(!m)messages.push('未能加载招式数据。');
  $('notice').textContent=messages.join(' ');
  $('go').disabled=!m||(m.command?.includes('派生')&&!p)||(m.parentId&&(!p||childStart(m)===null))||targetFrame(m)===null;
+ showSource();
 }
 function updateHit(){
  const m=selected();if(!m)return false;
@@ -79,6 +82,7 @@ function updateHit(){
 }
 function release(){
  ui.generation++;
+ clearTimeout(ui.previewEnd);
  window.parryFeedback.reset();
  cancelAnimationFrame(ui.raf);
  for(const s of ui.sources){try{s.stop();}catch{}}
@@ -89,15 +93,21 @@ function home(){
 }
 async function buffer(url){
  if(!ui.buffers.has(url)){
-  const task=fetch(url).then(r=>{if(!r.ok)throw Error('无法读取音频 '+url);return r.arrayBuffer();}).then(b=>ui.audio.decodeAudioData(b));
+  const bytes=window.embeddedAudio?.has(url)?window.embeddedAudio.bytes(url):
+   fetch(url).then(r=>{if(!r.ok)throw Error('无法读取音频 '+url);return r.arrayBuffer();});
+  const task=bytes.then(b=>ui.audio.decodeAudioData(b));
   ui.buffers.set(url,task);task.catch(()=>ui.buffers.delete(url));
  }
  return ui.buffers.get(url);
 }
-function sound(buf,t,level=1){
+function sound(buf,t,level=1,cutoff){
  if(!buf)return;
  const node=ui.audio.createBufferSource();node.buffer=buf;const gain=ui.audio.createGain();gain.gain.value=level;node.connect(gain);gain.connect(ui.audio.destination);
  node.onended=()=>{ui.sources.delete(node);node.disconnect();gain.disconnect();};ui.sources.add(node);node.start(t);
+ if(cutoff && cutoff<t+buf.duration){
+  gain.gain.setValueAtTime(level,Math.max(t,cutoff-.006));
+  gain.gain.linearRampToValueAtTime(0,cutoff);node.stop(cutoff);
+ }
 }
 function audioPerf(t){
  const a=ui.audio, stamp=a.getOutputTimestamp?.();
@@ -125,6 +135,125 @@ function phaseColor(m,f){
  if(f>p.last&&f<=p.end)return '#659dff';
  return '#45404f';
 }
+function segments(move,duration){
+ const parent=byId.get(move.parentId),begin=parent?childStart(move)||1:1;
+ const parts=[];
+ if(parent && (move.stop || begin>1))parts.push({move:parent,at:1,length:move.stop?duration:begin-1,opener:!move.stop});
+ if(!move.stop && begin<=duration)parts.push({move,at:begin,length:duration-begin+1});
+ return parts;
+}
+function auditionParts(){
+ const m=selected();
+ if(!m)return [];
+ return segments(m,(childStart(m)||1)-1+lastFrame(m));
+}
+function showSource(){
+ const m=selected(),local=$('fxSource').value==='local',parts=auditionParts();
+ const layers=local?parts.flatMap(p=>localFx.cues(p.move,p.length)):[],hasFx=!local||layers.length>0;
+ const needsFile=local && !hasFx;
+ $('sourceHint').hidden=!needsFile || localFx.hasSelection;
+ $('fxExample').textContent=m?'整招录音可命名为 '+m.id+'.wav，从出招第 1 帧播放。':'';
+ $('forgetFx').hidden=!localFx.hasSelection;
+ $('preview').disabled=!m || ui.phase==='loading' || (hasFx && !$('effects').valueAsNumber);
+ $('preview').textContent=ui.phase==='preview'?'停止试听':needsFile?(localFx.reconnectable?'重新连接':'选择音源'):'试听音效';
+ let message='合成音效';
+ if(local){
+  if(needsFile)message=localFx.reconnectable?'点右侧按钮恢复本地原声':localFx.hasSelection?'这招未匹配到录音':'请选择 re_chunk_000.pak 或招式录音';
+  else if(layers.some(c=>c.file))message='本地录音'+(layers.some(c=>c.bank!=null||c.urls)?' + 原声':'');
+  else if(localFx.connected||layers.some(c=>c.urls)){
+   const main=parts.flatMap(p=>localFx.cues(p.move,p.length).filter(c=>['skill','char','act_cmn'].includes(c.kind)).map(c=>p.at+c.frame-1));
+   message=(localFx.connected?'本地资源包':'内置原声')+(main.length?' · 主音效从第 '+main[0]+' 帧开始':'');
+  }
+  else message='已有衣饰声 · 可选择原声包补全';
+ }
+ if(hasFx && !$('effects').valueAsNumber)message+=' · 已静音';
+ $('fxStatus').textContent=message;
+ return needsFile;
+}
+async function importSound(files){
+ if(ui.phase!=='setup')home();
+ const version=ui.generation;
+ try{
+  const message=files?await localFx.attach(files):await localFx.openPicker($('fxFiles'));
+  if(message){
+   $('fxSource').value='local';saved.set('fxSource','local');
+   if(ui.phase!=='setup')home();
+   configure();$('notice').textContent=message;
+  }
+ }catch(err){
+  if(version===ui.generation)$('fxStatus').textContent=err.message||'无法打开本地音源。';
+ }
+}
+async function readyAudio(){
+ ui.audio??=new (window.AudioContext||window.webkitAudioContext)();
+ await ui.audio.resume();
+}
+// Preview and training must use the same 1-based timeline and mix. The intro's
+// last legal trigger is the frame immediately before the chosen branch.
+async function prepareTracks(parts,withVoice){
+ const fxLevel=Number($('effects').value)/100,voiceLevel=Number($('voice').value)/100;
+ const tracks=[];
+ for(const {move:m,at,length,opener} of parts){
+  const clip=withVoice && voiceLevel && pick(m.clips.filter(c=>!localFx.isEffect(c)));
+  if(clip && clip.frame<=length)tracks.push({audio:buffer(clip.url),at:at+clip.frame-1,level:voiceLevel,kind:'voice'});
+  if(!fxLevel)continue;
+  if($('fxSource').value==='local'){
+   for(const track of localFx.tracks(ui.audio,m,at,length,fxLevel,buffer)){
+    if(opener && track.kind==='take')track.cut=at+length;
+    tracks.push(track);
+   }
+  }else{
+   const recording=pick(m.clips.filter(localFx.isEffect));
+   if(recording && recording.frame<=length){
+    tracks.push({audio:buffer(recording.url),at:at+recording.frame-1,level:fxLevel,kind:'cloth'});
+   }else{
+    const fx=window.moveSounds.render(ui.audio,m,length,fps);
+    if(fx)tracks.push({audio:fx,at,level:fxLevel,kind:'synth'});
+   }
+  }
+ }
+ return Promise.all(tracks.map(async track=>{
+  try{return {...track,audio:await track.audio};}
+  catch(e){
+   if(track.kind==='voice')throw e;
+   throw Error('招式音效读取失败，请重新选择音源或将招式音量调为 0。');
+  }
+ }));
+}
+function schedule(tracks,startAt){
+ let end=startAt;
+ for(const c of tracks){
+  const when=startAt+(c.at-1)/fps,cut=c.cut?startAt+(c.cut-1)/fps:undefined;
+  sound(c.audio,when,c.level,cut);
+  end=Math.max(end,Math.min(cut??Infinity,when+c.audio.duration));
+ }
+ return end;
+}
+async function preview(){
+ if(ui.phase==='preview'){home();return;}
+ if(ui.phase!=='setup')return;
+ if(showSource()){
+  if(!localFx.reconnectable)return importSound();
+  try{
+   if(await localFx.reconnect()){configure();return;}
+  }catch{ /* The original file may have moved. */ }
+  $('fxStatus').textContent='请在训练设置中重新选择音源。';return;
+ }
+ release();const version=ui.generation;
+ ui.phase='preview';showSource();$('fxStatus').textContent='正在准备试听…';
+ try{
+  await readyAudio();
+  if(version!==ui.generation)return;
+  const tracks=await prepareTracks(auditionParts(),false);
+  if(version!==ui.generation)return;
+  if(!tracks.length){home();return;}
+  const end=schedule(tracks,ui.audio.currentTime+.05);
+  $('fxStatus').textContent='正在试听 · 仅招式音效';
+  ui.previewEnd=setTimeout(()=>{if(version===ui.generation)home();},(end-ui.audio.currentTime)*1000+100);
+ }catch(err){
+  if(version===ui.generation){home();$('fxStatus').textContent=err.message;}
+ }
+}
 async function start(){
  if(ui.phase==='loading'||!selected()||!updateHit())return;
  release();const version=ui.generation;
@@ -138,26 +267,13 @@ async function start(){
  const duration=Math.max(1,...pool.map(m=>(childStart(m)||1)-1+lastFrame(m)),...expect.map(e=>e.f));
  ui.phase='loading';$('go').disabled=true;$('again').disabled=true;$('notice').textContent='正在准备语音和招式音效…';
  try{
-  ui.audio??=new (window.AudioContext||window.webkitAudioContext)();await ui.audio.resume();
-  const tracks=[];
-  const fxLevel=Number($('effects').value)/100;
-  function addAction(m,at,length){
-   if(!m||m.stop||length<1)return;
-   const clip=m.clips.length?pick(m.clips):null;
-   const recordedFx=clip?.kind==='招式音效';
-   const level=recordedFx?fxLevel:Number($('voice').value)/100;
-   if(clip && level && clip.frame<=length){
-    tracks.push({audio:buffer(clip.url),at:at+clip.frame-1,level});
-   }
-   if(fxLevel && !recordedFx){
-    const fx=window.moveSounds.render(ui.audio,m,length,fps);
-    if(fx)tracks.push({audio:fx,at,level:fxLevel});
-   }
-  }
-  // Cancel the opener's remaining events on the exact frame of a follow-up.
-  addAction(parent,1,actual.stop?duration:begin-1);
-  addAction(actual,begin,duration-begin+1);
-  const [ding,...clips]=await Promise.all([buffer('sounds/perfect-parry.wav').catch(()=>null),...tracks.map(t=>t.audio)]);
+  showSource();
+  await readyAudio();
+  if(version!==ui.generation)return;
+  const [ding,tracks]=await Promise.all([
+   buffer('sounds/perfect-parry.wav').catch(()=>null),
+   prepareTracks(segments(actual,duration),true)
+  ]);
   if(version!==ui.generation)return;
   const startAt=ui.audio.currentTime+0.35+Math.random()*0.4;
   const tr={chosen,actual,begin,mix,duration,expect,ding,pressed:[],bad:[],startAt,lag:Number($('lag').value)||0};
@@ -165,7 +281,7 @@ async function start(){
   $('setup').hidden=true;$('training').hidden=false;$('outcome').hidden=true;
   $('title').textContent=chosen.name;metrics($('stats'),chosen);
   $('training').focus({preventScroll:true});
-  tracks.forEach((c,i)=>sound(clips[i],startAt+(c.at-1)/fps,c.level));
+  schedule(tracks,startAt);
   tr.origin=audioPerf(startAt);paint();
  }catch(err){if(version===ui.generation){home();$('notice').textContent=err.message||'无法播放训练音频';}}
  finally{if(ui.phase!=='loading')$('again').disabled=false;}
@@ -220,6 +336,25 @@ function finish(){
  }
  $('detail').textContent=info.join('　');$('outcome').hidden=false;
 }
+$('fxSource').value=saved.get('fxSource','local')==='synth'?'synth':'local';
+$('fxSource').onchange=()=>{saved.set('fxSource',$('fxSource').value);configure();};
+$('importFx').onclick=()=>importSound();
+const suggestedPath='E:\\steam\\steamapps\\common\\Street Fighter 6\\re_chunk_000.pak';
+$('copySource').title=suggestedPath;
+$('copySource').onclick=async()=>{
+ try{
+  await navigator.clipboard.writeText(suggestedPath);
+  $('copySource').textContent='路径已复制';
+  setTimeout(()=>{$('copySource').textContent='复制音源路径';},2000);
+ }catch{$('fxStatus').textContent=suggestedPath;}
+};
+$('fxFiles').onchange=e=>{
+ const files=Array.from(e.target.files);e.target.value='';
+ if(files.length)importSound(files);
+};
+$('forgetFx').onclick=()=>{localFx.clear();configure();};
+$('preview').onclick=preview;
+$('mix').onchange=()=>{if(ui.phase==='preview'||ui.phase==='loading')configure();};
 $('impact').onclick=()=>mode('impact');
 $('normal').onclick=()=>mode('strike');
 $('fighter').onchange=fighter;$('move').onchange=configure;$('hit').onchange=updateHit;
@@ -236,8 +371,60 @@ for(const [id,key] of [['voice','voiceVolume'],['effects','effectsVolume'],['vol
  const slider=$(id),label=$(id+'Value');
  slider.value=saved.get(key,slider.defaultValue);
  label.value=slider.value+'%';
- slider.oninput=()=>{label.value=slider.value+'%';saved.set(key,slider.value);};
+ slider.oninput=()=>{label.value=slider.value+'%';saved.set(key,slider.value);
+  if(ui.phase==='loading'||(id==='effects'&&ui.phase==='preview'))configure();
+  else if(id==='effects')showSource();
+ };
 }
 mode('strike');
 const firstDrill=available().find(m=>m.slug===$('fighter').value && !m.parentId && m.clips.length && m.clips.every(c=>m.hit-c.frame>=12));
 if(firstDrill){$('move').value=firstDrill.id;configure();}
+
+localFx.restore().then(()=>{if(ui.phase==='setup')showSource();});
+
+function setupLibrary(){
+ const groups=window.embeddedManifest?.groups;
+ if(!groups?.length){$('library').hidden=true;return;}
+ const actor=$('libraryActor'),bank=$('libraryBank'),clip=$('libraryClip');
+ const status=$('libraryStatus'),play=$('libraryPlay');
+ let sequence=0,source=null;
+ function stop(){
+  sequence++;
+  if(source){source.onended=null;source.stop();source.disconnect();source=null;}
+  status.textContent='';
+  play.textContent='试听所选片段';
+ }
+ function listClips(){
+  stop();
+  selectOptions(clip,groups[Number(bank.value)][2].map(url=>[url,url.split('/').pop().replace('.wav','')]));
+ }
+ function listBanks(){
+  selectOptions(bank,groups.flatMap(([name,title],i)=>name===actor.value?[[String(i),title]]:[]));
+  listClips();
+ }
+ const names=[...new Set(groups.map(group=>group[0]))];
+ selectOptions(actor,names.map(name=>[name,name]),selected()?.char);
+ listBanks();
+ actor.onchange=listBanks;bank.onchange=listClips;clip.onchange=stop;
+ $('library').ontoggle=()=>{if(!$('library').open)stop();};
+ for(const id of ['preview','go','fighter','move','normal','impact']){
+  $(id).addEventListener(id==='fighter'||id==='move'?'change':'click',stop,true);
+ }
+ play.onclick=async()=>{
+  if(source){stop();return;}
+  if(ui.phase!=='setup')home();
+  const attempt=++sequence,url=clip.value;
+  try{
+   await readyAudio();
+   const decoded=await ui.audio.decodeAudioData(await window.embeddedAudio.bytes(url));
+   if(attempt!==sequence)return;
+   source=ui.audio.createBufferSource();source.buffer=decoded;
+   const gain=ui.audio.createGain();gain.gain.value=$('effects').valueAsNumber/100;
+   source.connect(gain);gain.connect(ui.audio.destination);
+   source.onended=()=>{source.disconnect();gain.disconnect();source=null;play.textContent='试听所选片段';};
+   source.start();play.textContent='停止片段';
+   status.textContent=actor.value+' · '+bank.selectedOptions[0].text+' · '+decoded.duration.toFixed(2)+' 秒';
+  }catch(err){if(attempt===sequence)status.textContent='片段读取失败。'+err.message;}
+ };
+}
+setupLibrary();
